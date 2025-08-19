@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Roll 0–28</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --fg: #e8f0fe;
+      --muted: #92a0b3;
+      --accent: #4aa3ff;
+      --accent-2: #7cf29a;
+    }
+    @media (prefers-color-scheme: light) {
+      :root { --bg:#f7f9fc; --fg:#0e1a2b; --muted:#718096; --accent:#2563eb; --accent-2:#059669; }
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+    }
+    .app {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      grid-template-rows: 1fr auto auto;
+      gap: 16px;
+      align-items: center;
+      justify-items: center;
+      padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+      user-select: none;
+    }
+    .display {
+      display: grid;
+      place-items: center;
+      width: min(80vw, 80vh);
+      height: min(80vw, 80vh);
+      border-radius: 24px;
+      background: linear-gradient(135deg, color-mix(in hsl, var(--accent) 30%, transparent), color-mix(in hsl, var(--accent-2) 30%, transparent));
+      box-shadow: 0 8px 32px color-mix(in srgb, var(--accent) 25%, transparent);
+      transition: transform .1s ease, filter .1s ease;
+      will-change: transform, filter;
+    }
+    .num {
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 1px;
+      font-size: clamp(96px, 20vmin, 220px);
+      line-height: 1;
+    }
+    .hint {
+      font-size: clamp(14px, 2.5vmin, 18px);
+      color: var(--muted);
+      text-align: center;
+    }
+    .bar {
+      width: min(760px, 90vw);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      opacity: .9;
+    }
+    .range {
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-size: 16px;
+      background: color-mix(in srgb, var(--accent) 25%, transparent);
+      color: var(--fg);
+      transition: transform .08s ease, filter .08s ease, background .2s;
+    }
+    .btn:active { transform: translateY(1px) scale(.98); filter: brightness(.95); }
+    .icon-btn {
+      background: transparent;
+      padding: 8px 10px;
+      font-size: 20px;
+      border-radius: 10px;
+      color: var(--muted);
+    }
+    .icon-btn.active { color: var(--accent-2); }
+    .history {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      max-width: min(780px, 92vw);
+      justify-content: center;
+      align-items: center;
+    }
+    .chip {
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 14px;
+      background: color-mix(in srgb, var(--fg) 12%, transparent);
+      color: var(--fg);
+      opacity: .85;
+    }
+    .pulse { animation: pulse .25s ease; }
+    @keyframes pulse {
+      0% { transform: scale(0.9); filter: brightness(1.05); }
+      70% { transform: scale(1.04); filter: brightness(1.15); }
+      100% { transform: scale(1); filter: brightness(1); }
+    }
+    .tap-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+    .controls {
+      position: fixed;
+      right: 16px;
+      top: calc(env(safe-area-inset-top) + 10px);
+      display: flex;
+      gap: 8px;
+      z-index: 2;
+    }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  </style>
+</head>
+<body>
+  <div class="tap-layer" id="tapLayer" aria-label="点击任意位置开始掷点"></div>
+
+  <div class="controls">
+    <button class="icon-btn" id="soundBtn" aria-pressed="false" aria-label="切换音效">🔊</button>
+    <button class="icon-btn" id="resetBtn" aria-label="清空历史">↺</button>
+  </div>
+
+  <main class="app" aria-live="polite">
+    <section class="display" id="display" role="group" aria-label="结果显示区">
+      <div class="num" id="num">—</div>
+    </section>
+
+    <div class="hint">点击任意位置，随机生成一个数字（0–28）</div>
+
+    <div class="bar">
+      <div class="range">范围：0 → 28（含）</div>
+      <button class="btn" id="rollBtn" aria-label="掷一次">掷一下</button>
+    </div>
+
+    <section class="history" id="history" aria-label="历史结果（最近10次）"></section>
+  </main>
+
+  <script>
+    // 使用 Web Crypto 提供更好的随机性；回退到 Math.random
+    function randomIntInclusive(min, max) {
+      min = Math.ceil(min); max = Math.floor(max);
+      if (window.crypto && crypto.getRandomValues) {
+        const range = max - min + 1;
+        // 选择一个能够整除 2^32 的上界避免偏向
+        const maxRange = Math.floor(0x100000000 / range) * range;
+        const buf = new Uint32Array(1);
+        do { crypto.getRandomValues(buf); } while (buf[0] >= maxRange);
+        return min + (buf[0] % range);
+      }
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    const MIN = 0, MAX = 28;
+    const display = document.getElementById('display');
+    const numEl = document.getElementById('num');
+    const historyEl = document.getElementById('history');
+    const rollBtn = document.getElementById('rollBtn');
+    const tapLayer = document.getElementById('tapLayer');
+    const resetBtn = document.getElementById('resetBtn');
+    const soundBtn = document.getElementById('soundBtn');
+    let history = [];
+    let rolling = false;
+    let audioCtx = null;
+    let soundOn = (localStorage.getItem('roll:sound') ?? '1') === '1';
+
+    function setSoundIcon() {
+      soundBtn.textContent = soundOn ? '🔊' : '🔇';
+      soundBtn.classList.toggle('active', soundOn);
+      soundBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    }
+    setSoundIcon();
+
+    function playTick() {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = 660;
+        g.gain.value = 0.0001;
+        o.connect(g).connect(audioCtx.destination);
+        o.start();
+        // 一个很短的咔哒声包络
+        const now = audioCtx.currentTime;
+        g.gain.exponentialRampToValueAtTime(0.06, now + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+        o.stop(now + 0.09);
+      } catch (e) { /* 忽略音频错误 */ }
+    }
+
+    function updateHistory(n) {
+      history.unshift(n);
+      history = history.slice(0, 10);
+      historyEl.innerHTML = history.map(x => `<span class="chip">${x}</span>`).join('');
+      try { localStorage.setItem('roll:hist', JSON.stringify(history)); } catch {}
+    }
+
+    function loadHistory() {
+      try {
+        const raw = localStorage.getItem('roll:hist');
+        if (raw) { history = JSON.parse(raw) || []; historyEl.innerHTML = history.map(x => `<span class="chip">${x}</span>`).join(''); }
+      } catch {}
+    }
+    loadHistory();
+
+    function animateDisplay() {
+      display.classList.remove('pulse');
+      // 触发重绘以重新应用动画
+      // eslint-disable-next-line no-unused-expressions
+      display.offsetWidth;
+      display.classList.add('pulse');
+    }
+
+    function rollOnce() {
+      if (rolling) return;
+      rolling = true;
+      // 先做一个短暂“抖动”效果
+      animateDisplay();
+      // 显示一个短过渡随机滚动感
+      const start = performance.now();
+      const duration = 300; // 毫秒
+      let rafId;
+      function spin(t) {
+        if (t - start < duration) {
+          const temp = randomIntInclusive(MIN, MAX);
+          numEl.textContent = temp;
+          rafId = requestAnimationFrame(spin);
+        } else {
+          const n = randomIntInclusive(MIN, MAX);
+          numEl.textContent = n;
+          updateHistory(n);
+          playTick();
+          rolling = false;
+          cancelAnimationFrame(rafId);
+        }
+      }
+      rafId = requestAnimationFrame(spin);
+    }
+
+    rollBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); rollOnce(); });
+    tapLayer.addEventListener('pointerdown', (e) => { e.preventDefault(); rollOnce(); });
+
+    resetBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      history = [];
+      historyEl.innerHTML = '';
+      try { localStorage.removeItem('roll:hist'); } catch {}
+      animateDisplay();
+    });
+
+    soundBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      soundOn = !soundOn;
+      setSoundIcon();
+      try { localStorage.setItem('roll:sound', soundOn ? '1' : '0'); } catch {}
+      // 让用户立即感知状态
+      if (soundOn) playTick();
+    });
+
+    // 首次提示：如果用户没有点击过，屏幕展示为 "—"
+    // 第一次交互后，AudioContext 才能在 iOS 正常发声
+  </script>
+</body>
+</html>
